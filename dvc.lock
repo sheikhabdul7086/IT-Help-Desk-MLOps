@@ -26,12 +26,12 @@ stages:
       size: 1479
     - path: src/data/split.py
       hash: md5
-      md5: 1fad18912221ad00c61e4a95206d6e5d
-      size: 1420
+      md5: c8d36a6463b232ca3473571483580856
+      size: 1395
     - path: src/data/validate.py
       hash: md5
-      md5: f9190795c4903d0de3e835faae9beb18
-      size: 2249
+      md5: 88dd8b1b669fd4c2ee83b5bd238280b3
+      size: 2224
     outs:
     - path: data/interim/tickets_ingested.parquet
       hash: md5
@@ -102,8 +102,8 @@ stages:
     deps:
     - path: configs/rag.yaml
       hash: md5
-      md5: 67b10ac84f2a86ff47ee6a42076c5376
-      size: 1549
+      md5: 689b971d3edf609e24f06b617420a01f
+      size: 1403
     - path: data/processed/tickets_train.parquet
       hash: md5
       md5: 74d7ac4346da63cf78fe446ac5ad959a
@@ -115,7 +115,7 @@ stages:
     outs:
     - path: data/vector_store
       hash: md5
-      md5: e5ea2b223fb0ccbad07c9a3714fc2c94.dir
+      md5: e297a8c2f430028e5862251bd86cbfc1.dir
       size: 51118202
       nfiles: 6
   rag_eval:
@@ -123,15 +123,15 @@ stages:
     deps:
     - path: configs/rag.yaml
       hash: md5
-      md5: 67b10ac84f2a86ff47ee6a42076c5376
-      size: 1549
+      md5: 689b971d3edf609e24f06b617420a01f
+      size: 1403
     - path: data/processed/tickets_test.parquet
       hash: md5
       md5: ee0526a43e1ba60b0137b553cb54250c
       size: 1881803
     - path: data/vector_store
       hash: md5
-      md5: e5ea2b223fb0ccbad07c9a3714fc2c94.dir
+      md5: e297a8c2f430028e5862251bd86cbfc1.dir
       size: 51118202
       nfiles: 6
     - path: src/rag/evaluate.py
@@ -140,8 +140,8 @@ stages:
       size: 2872
     - path: src/rag/generate.py
       hash: md5
-      md5: 1a93057011b0f896fa3de29300ff53fe
-      size: 7361
+      md5: 2f2363bbe54fac7da4ae0d90f5ab795e
+      size: 7987
     outs:
     - path: reports/figures/rag_eval_detail.csv
       hash: md5
@@ -168,8 +168,8 @@ stages:
       size: 1844462
     - path: src/models/distilbert_train.py
       hash: md5
-      md5: 879794906a2417b882fe88e7f7445027
-      size: 10736
+      md5: c6444351eeeeaad83df6f1472669d432
+      size: 10833
     outs:
     - path: models/distilbert_category/final
       hash: md5

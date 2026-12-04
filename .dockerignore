@@ -1,0 +1,48 @@
+# Version control & local environments
+.git
+.gitignore
+.venv
+venv/
+.env
+.env.*
+!.env.example
+
+# Experiment tracking & DVC cache
+mlruns
+.dvc/cache
+.dvc/tmp
+
+# Raw/interim datasets & local SQLite state
+data/raw
+data/interim
+data/helpdesk.db
+data/helpdesk.db-*
+
+# Training checkpoints (keep models/distilbert_*/final, label_classes.npy,
+# models/baseline_*.joblib, models/security_detector.joblib)
+models/distilbert_*/checkpoints
+
+# Python caches & tests
+__pycache__
+**/__pycache__
+*.py[cod]
+*$py.class
+.pytest_cache
+**/.pytest_cache
+.coverage
+htmlcov/
+
+# Docs, proposals, screenshots & notebooks
+Proposals
+reports/figures/screenshots
+notebooks
+
+# Note: Keep the following runtime assets in the build context:
+# - src/
+# - configs/
+# - models/distilbert_*/
+# - models/baseline_*.joblib
+# - models/security_detector.joblib
+# - data/vector_store/
+# - data/processed/
+# - data/security/

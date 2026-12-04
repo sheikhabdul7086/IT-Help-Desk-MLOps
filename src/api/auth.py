@@ -1,0 +1,133 @@
+"""Role-based access control (RBAC) with HMAC-SHA256 signed bearer tokens.
+
+Supports two roles matching the SecureGen Helpdesk IS proposal:
+  - "user": can submit tickets (/predict) and request safe RAG playbooks (/suggest-resolution)
+            for low/medium-risk tickets, and view tickets they submitted.
+  - "analyst": full access to high-risk ticket review/approval, feedback/overrides,
+               all tickets, aggregate stats, audit logs, and drift monitoring.
+"""
+import base64
+import hashlib
+import hmac
+import json
+import os
+import time
+from typing import Optional
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+AUTH_SECRET_KEY = os.environ.get("AUTH_SECRET_KEY", "securegen-helpdesk-local-dev-secret-change-in-prod")
+TOKEN_TTL_SECONDS = int(os.environ.get("AUTH_TOKEN_TTL_SECONDS", "86400"))
+
+# Demo user directory for classroom/local prototype (passwords hashed with SHA-256 + salt)
+_SALT = "securegen_salt_2026"
+
+
+def _hash_pw(password: str) -> str:
+    return hashlib.sha256(f"{_SALT}:{password}".encode("utf-8")).hexdigest()
+
+
+DEMO_USERS = {
+    "user": {
+        "username": "user",
+        "password_hash": _hash_pw(os.environ.get("DEMO_USER_PASSWORD", "user123")),
+        "role": "user",
+        "display_name": "Helpdesk User",
+    },
+    "analyst": {
+        "username": "analyst",
+        "password_hash": _hash_pw(os.environ.get("DEMO_ANALYST_PASSWORD", "analyst123")),
+        "role": "analyst",
+        "display_name": "Security Analyst",
+    },
+}
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def authenticate_user(username: str, password: str) -> Optional[dict]:
+    record = DEMO_USERS.get(username.strip().lower())
+    if not record:
+        return None
+    if not hmac.compare_digest(record["password_hash"], _hash_pw(password)):
+        return None
+    return {
+        "username": record["username"],
+        "role": record["role"],
+        "display_name": record["display_name"],
+    }
+
+
+def _b64url_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(val: str) -> bytes:
+    padding = "=" * (-len(val) % 4)
+    return base64.urlsafe_b64decode(val + padding)
+
+
+def create_access_token(user: dict, ttl_seconds: int = TOKEN_TTL_SECONDS) -> str:
+    payload = {
+        "sub": user["username"],
+        "role": user["role"],
+        "name": user.get("display_name", user["username"]),
+        "exp": int(time.time()) + ttl_seconds,
+    }
+    payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    sig = hmac.new(AUTH_SECRET_KEY.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256).digest()
+    return f"{payload_b64}.{_b64url_encode(sig)}"
+
+
+def decode_access_token(token: str) -> dict:
+    try:
+        payload_b64, sig_b64 = token.split(".", 1)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Malformed bearer token")
+
+    expected_sig = hmac.new(
+        AUTH_SECRET_KEY.encode("utf-8"), payload_b64.encode("ascii"), hashlib.sha256
+    ).digest()
+    try:
+        actual_sig = _b64url_decode(sig_b64)
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token encoding")
+
+    if not hmac.compare_digest(expected_sig, actual_sig):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token signature")
+
+    try:
+        payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
+
+    if int(payload.get("exp", 0)) < int(time.time()):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has expired")
+
+    return {
+        "username": payload["sub"],
+        "role": payload["role"],
+        "display_name": payload.get("name", payload["sub"]),
+    }
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> dict:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Sign in via POST /auth/login.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return decode_access_token(credentials.credentials)
+
+
+def require_analyst(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") != "analyst":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Analyst role required for this action.",
+        )
+    return current_user

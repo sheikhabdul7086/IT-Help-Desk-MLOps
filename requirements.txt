@@ -9,11 +9,14 @@ scikit-learn>=1.3
 matplotlib>=3.7
 joblib>=1.3
 
-# Phase 3 — DistilBERT fine-tuning
+# Phase 3 — DistilBERT fine-tuning & ONNX serving
 torch>=2.2
 transformers>=4.40
 accelerate>=1.1.0
 datasets>=2.18
+onnx>=1.16
+onnxscript>=0.1
+onnxruntime>=1.18
 
 # Phase 4 — RAG
 chromadb>=0.5
@@ -23,15 +26,20 @@ groq>=0.9  # optional: only used if llm_backend: groq and GROQ_API_KEY is set
 openai>=1.40  # used by llm_backend: xai (x.ai's OpenAI-compatible API)
 python-dotenv>=1.0  # loads project/.env for API keys
 
-# Phase 5 — serving
+# Phase 5 — serving, DB & auth
 fastapi>=0.110
 uvicorn[standard]>=0.29
 sqlalchemy>=2.0
 pydantic>=2.0
+psycopg2-binary>=2.9
 
-# Experiment tracking + data versioning
+# Experiment tracking, data versioning & observability
 mlflow>=2.14
 dvc>=3.0
+prometheus-client>=0.20
+evidently>=0.4
 
-# Testing
+# Testing & linting
 pytest>=8.0
+httpx>=0.27
+ruff>=0.6

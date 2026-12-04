@@ -25,3 +25,7 @@ mlflow.db
 # plain-text classification reports are a convenience side-effect, not tracked
 /reports/figures/*_classification_report.txt
 
+# Submission archives (>100MB exceeds GitHub push limit) & dynamic runtime batches
+*.zip
+/data/processed/feedback_retrain_batch.jsonl
+

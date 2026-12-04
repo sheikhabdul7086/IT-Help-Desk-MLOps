@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: helpdesk-api
+    metrics_path: /metrics
+    static_configs:
+      # Use 'api:8000' when running inside Docker Compose.
+      # If running the FastAPI server directly on the host outside Docker,
+      # replace with 'host.docker.internal:8000'.
+      - targets:
+          - api:8000

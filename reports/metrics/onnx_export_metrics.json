@@ -1,0 +1,16 @@
+{
+  "category": {
+    "target": "category",
+    "onnx_path": "E:\\D data\\Semester 7\\MLOps\\project\\models\\distilbert_category\\model.onnx",
+    "size_mb": 64.24,
+    "quantized_int8": true,
+    "pytorch_parity_50": 0.88
+  },
+  "priority": {
+    "target": "priority",
+    "onnx_path": "E:\\D data\\Semester 7\\MLOps\\project\\models\\distilbert_priority\\model.onnx",
+    "size_mb": 64.24,
+    "quantized_int8": true,
+    "pytorch_parity_50": 0.98
+  }
+}

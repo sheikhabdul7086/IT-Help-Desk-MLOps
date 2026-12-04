@@ -1,10 +1,15 @@
-name: CI
+name: CI/CD
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
 
 jobs:
   lint-test:
@@ -15,8 +20,65 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install -r requirements.txt
-      - name: Lint
-        run: pip install ruff && ruff check src
-      - name: Run tests
+        run: |
+          pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2"
+          pip install -r requirements.txt
+      - name: Lint with Ruff
+        run: ruff check src tests
+      - name: Run unit, API, security, drift & regression tests
         run: pytest tests/ -v
+      - name: Validate docker-compose config
+        run: docker compose config -q
+
+  build-and-publish-container:
+    runs-on: ubuntu-latest
+    needs: lint-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare model/data directories (or pull via DVC if configured)
+        run: |
+          mkdir -p models data/processed data/vector_store
+          if [ -n "${{ secrets.DAGSHUB_TOKEN }}" ]; then
+            pip install dvc
+            dvc remote modify origin --local user "${{ vars.DAGSHUB_USER }}"
+            dvc remote modify origin --local password "${{ secrets.DAGSHUB_TOKEN }}"
+            dvc pull || true
+          fi
+      - name: Build Docker image
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/it-helpdesk-mlops"
+          docker build -t "${IMAGE}:${{ github.sha }}" -t "${IMAGE}:latest" .
+      - name: Smoke-test container /health and /auth/login
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/it-helpdesk-mlops"
+          docker run -d --name ci_api -p 8000:8000 "${IMAGE}:${{ github.sha }}"
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:8000/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          curl -fsS -X POST http://127.0.0.1:8000/auth/login \
+            -H "Content-Type: application/json" \
+            -d '{"username":"user","password":"user123"}' | grep -q "access_token"
+          docker rm -f ci_api
+      - name: Push image to GitHub Container Registry (on main push)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          IMAGE="ghcr.io/${{ github.repository_owner }}/it-helpdesk-mlops"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "${IMAGE}:${{ github.sha }}"
+          docker push "${IMAGE}:latest"
+
+  deploy-cloud-run:
+    runs-on: ubuntu-latest
+    needs: build-and-publish-container
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.GCP_PROJECT_ID != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Deploy to Google Cloud Run
+        run: |
+          PROJECT_ID="${{ vars.GCP_PROJECT_ID }}" ./deploy/gcp/deploy_cloud_run.sh

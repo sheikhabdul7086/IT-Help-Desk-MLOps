@@ -3,7 +3,6 @@
 Raises AssertionError (which fails `dvc repro`) on any violation so bad data
 never silently reaches the training stages.
 """
-from pathlib import Path
 
 import pandas as pd
 

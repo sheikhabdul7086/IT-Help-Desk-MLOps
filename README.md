@@ -1,162 +1,116 @@
-# GenAI-Powered Intelligent IT Helpdesk & Automated Resolution System
+# SecureGen Helpdesk — GenAI-Powered Intelligent IT Helpdesk (MLOps + IS)
 
-MLOps course project (Milestone: reproducible core pipeline — no Docker/cloud
-deployment yet). Dual-tier architecture:
-
-- **Tier 1 — Triage:** fine-tuned DistilBERT classifies ticket `category` and
-  `priority`. A TF-IDF + Logistic Regression model is kept as the tracked
-  baseline so DistilBERT's gain is measurable, not assumed.
-- **Tier 2 — Resolution co-pilot:** a RAG pipeline (sentence-transformer
-  embeddings -> ChromaDB -> an instruction-tuned generator) drafts a
-  structured troubleshooting playbook for each new ticket, grounded in
-  similar past resolutions.
-- **Serving:** a local FastAPI app (`/predict`, `/suggest-resolution`,
-  `/feedback`) plus a one-page dashboard for manual testing.
+Unified **MLOps + Information Security** system combining ONNX-accelerated ticket triage, phishing and prompt-injection screening, runtime PII/secret masking, hardened Retrieval-Augmented Generation (RAG), Role-Based Access Control (RBAC), tamper-evident hash-chained audit logging, and live observability.
 
 ## Team
+- **Abdullah Kamal** (`23L-0898`)
+- **Abdullah Ijaz** (`23L-1000`)
+- **Bilal Razaq** (`23L-0812`)
 
-Syed Abdullah Ijaz Shah (23L-1000) · Muhammad Abdullah Kamal Batta (23L-0898)
+## Deliverable Documentation
+- **How to Run:** [docs/HOW_TO_RUN.md](docs/HOW_TO_RUN.md)
+- **System Architecture:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- **Security Analysis (Findings, Results, Performance & Lessons):** [docs/SECURITY_ANALYSIS.md](docs/SECURITY_ANALYSIS.md)
+- **IS Security Evaluation Summary:** [reports/IS_Security_Results_Report.md](reports/IS_Security_Results_Report.md)
 
-## Dataset
+---
 
-[Customer IT Support - Ticket Dataset](https://www.kaggle.com/datasets/tobiasbueck/multilingual-customer-support-tickets)
-(Tobias Bueck, Kaggle, CC BY 4.0, synthetic-but-realistic). 28,587 tickets with
-subject, body, agent answer, queue (-> `category`), priority, type, tags.
-Note: this dataset only has low/medium/high priority (no "critical" tier).
+## Architecture Overview
 
-Raw CSVs are **not** committed to git — see `data/raw.dvc` / DVC below.
+1. **Privacy & Data Minimization (`src/security/masking.py`):**
+   Strips HTML/scripts and redacts emails, phone numbers, API keys/tokens (`xai-`, `sk-`, `ghp_`, `AKIA`, `Bearer`), credential URIs, and password assignments **before** database persistence or external LLM calls.
+2. **Security-Risk Detector & Policy Gate (`src/security/detector.py`, `src/security/policy.py`):**
+   Hybrid deterministic rule engine (phishing URLs, credential harvesting, prompt-injection patterns, exposed secrets) + `scikit-learn` TF-IDF/Logistic Regression risk classifier (`models/security_detector.joblib`). High-risk tickets are held (`pending_analyst`) and require analyst approval before RAG execution.
+3. **Tier 1 — Triage (`src/models/`, `src/api/inference.py`):**
+   Fine-tuned `distilbert-base-uncased` exported to INT8-quantized **ONNX Runtime** (`<65 MB` per model) for sub-150ms CPU classification of `category` and `priority`, benchmarked against a `TF-IDF + Logistic Regression` baseline tracked in MLflow.
+4. **Tier 2 — Hardened RAG Co-Pilot (`src/rag/`):**
+   `sentence-transformers/all-MiniLM-L6-v2` + persistent **ChromaDB** (`data/vector_store/`) retrieving top-3 resolved tickets, wrapped in `<UNTRUSTED_USER_TICKET>` and `<REFERENCE_PAST_RESOLUTIONS>` delimiters with strict anti-injection and advisory-only system prompts (`x.ai` Grok with key rotation, `Groq`, `local_hf`, or deterministic `extractive` fallback).
+5. **Multi-Page Web App, RBAC & Hash-Chained Audit Log (`src/api/`):**
+   - **Phase 1 Auth Gate:** Sign in as **Helpdesk User** (`user` / `user123`) or **Security Analyst** (`analyst` / `analyst123`) using HMAC-SHA256 bearer tokens.
+   - **Multi-View Workspace:** Dashboard Overview, Submit & Test Ticket (with 4 one-click demo presets), Analyst Review Queue (inline category/priority/resolution overrides), Tamper-Evident Security Audit Trail (`/audit-logs/verify`), and Drift & Observability.
+   - **Persistence:** SQLite locally (`data/helpdesk.db`) or **PostgreSQL** via `DATABASE_URL`.
+6. **Observability & Drift Monitoring (`src/api/metrics.py`, `src/monitoring/drift_monitor.py`):**
+   - **Prometheus** (`/metrics`) + **Grafana** dashboard (`monitoring/grafana/dashboards/helpdesk_observability.json`).
+   - **Evidently AI** data drift, OOV anomaly rate, prediction shift, and agent override-rate alerts (`reports/monitoring/evidently_drift_report.html`).
 
-## Project layout
+---
 
-```
+## Project Layout
+
+```text
 project/
+  configs/rag.yaml              # DVC-tracked RAG & prompt-injection defense config
   data/
-    raw/            # original Kaggle CSVs (DVC-tracked)
-    interim/        # ingested intermediate parquet
-    processed/      # cleaned + train/val/test splits (DVC-tracked via dvc.yaml)
-    vector_store/   # ChromaDB persistent index for RAG (DVC-tracked)
+    raw/                        # Kaggle IT Support CSVs (DVC-tracked)
+    processed/                  # Cleaned + stratified 70/15/15 parquet splits
+    security/                   # Labelled phishing, secret, prompt-injection & benign test set
+    vector_store/               # ChromaDB index (DVC-tracked)
+  deploy/gcp/                   # Cloud Run YAML, deploy script & GCP free-tier guide
+  models/                       # Baseline joblib, DistilBERT checkpoints + ONNX, security detector
+  monitoring/                   # Prometheus config + Grafana datasource & dashboard
+  reports/                      # Metrics JSON, confusion matrices, Evidently drift reports & IS report
   src/
-    data/           # ingest, clean, validate, eda, split  (Phase 1)
-    models/         # baseline + DistilBERT training        (Phase 2-3)
-    rag/            # chunk/embed/index + generate + eval    (Phase 4)
-    api/            # FastAPI app, DB, inference, dashboard  (Phase 5)
-  models/           # trained model artifacts (joblib + HF checkpoints) — gitignored
-  reports/
-    figures/        # EDA plots, confusion matrices
-    metrics/        # DVC-tracked metrics JSON per stage
-  configs/           # rag.yaml (retrieval + prompt config, DVC-versioned)
-  tests/             # pytest unit tests
-  dvc.yaml           # pipeline stages (dvc repro runs everything)
-  mlruns/            # local MLflow tracking store (sqlite)
+    api/                        # FastAPI app, RBAC auth, SQLAlchemy DB/audit chain, multi-page UI
+    common/                     # Shared MLflow setup
+    data/                       # Phase 1 ingest, clean, validate, EDA, split
+    models/                     # Baseline, DistilBERT training, full-test eval, ONNX export & latency
+    monitoring/                 # Evidently AI drift & OOV monitor
+    rag/                        # ChromaDB indexer, hardened RAG generator, ROUGE-L/similarity eval
+    security/                   # Runtime masking, hybrid detector, policy gating
+  tests/                        # Unit, API contract, security, RBAC/audit, drift & regression tests
+  Dockerfile
+  docker-compose.yml
+  dvc.yaml
 ```
 
-## Setup
+---
+
+## Local Setup & Pipeline Commands
 
 ```bash
-cd project
 python -m venv .venv
-.venv/Scripts/activate        # Windows; `source .venv/bin/activate` on macOS/Linux
+.venv\Scripts\activate          # Windows (or source .venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
 ```
 
-## Running the pipeline
-
-Run everything, fully reproducible, with DVC:
-
+### Run MLOps & Security Pipelines
 ```bash
-dvc repro
+dvc repro                                  # Run data_pipeline, baseline, distilbert, rag_index, rag_eval
+python -m src.security.detector            # Train & evaluate hybrid phishing/prompt-injection detector
+python -m src.models.export_onnx           # Export INT8 ONNX models & 200-row gold benchmark
+python -m src.models.benchmark_latency       # Benchmark ONNX CPU latency (p50/p95/p99)
+python -m src.monitoring.drift_monitor     # Run Evidently AI drift & OOV check
 ```
 
-This executes, in dependency order:
-
-| Stage | What it does | Key outputs |
-|---|---|---|
-| `data_pipeline` | ingest -> sanitize/dedupe -> validate (schema/nulls/ranges) -> EDA -> stratified 70/15/15 split | `data/processed/tickets_{train,val,test}.parquet` |
-| `baseline` | TF-IDF + Logistic Regression for `category` and `priority`, logged to MLflow | `models/baseline_*.joblib`, `reports/metrics/baseline_metrics.json` |
-| `distilbert` | fine-tunes `distilbert-base-uncased` for `category` and `priority`, logged + registered in MLflow Model Registry (stage: Staging) | `models/distilbert_*/final`, `reports/metrics/distilbert_metrics.json` |
-| `rag_index` | embeds resolved tickets (`sentence-transformers/all-MiniLM-L6-v2`) and indexes them in ChromaDB | `data/vector_store/` |
-| `rag_eval` | generates resolutions for a test sample, scores ROUGE-L + embedding cosine similarity vs. ground truth | `reports/metrics/rag_metrics.json` |
-
-Or run any stage individually, e.g.:
-
-```bash
-python -m src.data.run_phase1
-python -m src.models.baseline
-python -m src.models.distilbert_train            # CPU fine-tune, subsampled for speed — see --help
-python -m src.rag.build_index
-python -m src.rag.evaluate
-```
-
-Check metrics at any point:
-
-```bash
-dvc metrics show
-```
-
-### MLflow UI
-
-```bash
-mlflow ui --backend-store-uri sqlite:///mlruns/mlflow.db
-```
-
-Open http://127.0.0.1:5000 to see every run's params/metrics/artifacts and the
-registered `it-helpdesk-distilbert-category` model (Staging).
-
-### Serving locally (Phase 5)
-
+### Run Local Dev Server (SQLite)
 ```bash
 uvicorn src.api.main:app --reload --port 8000
+# Open http://127.0.0.1:8000
 ```
 
-Open http://127.0.0.1:8000 for the test dashboard, or call the API directly:
-
+### Run Full Containerized Stack (Docker Compose + PostgreSQL + MLflow + Prometheus + Grafana)
 ```bash
-curl -X POST http://127.0.0.1:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"subject":"VPN disconnects","description":"My VPN client keeps dropping every few minutes."}'
+docker compose up --build -d
 ```
+- **Web App & API:** http://localhost:8000
+- **MLflow Tracking UI:** http://localhost:5000
+- **Prometheus:** http://localhost:9090
+- **Grafana Dashboard:** http://localhost:3000 (default `admin` / `admin`)
+- **PostgreSQL:** `localhost:5432` (`helpdesk` / `helpdesk_pass`)
 
-Data persists to a local SQLite file (`data/helpdesk.db`). Set `DATABASE_URL`
-to a `postgresql://...` URL to switch to PostgreSQL without code changes
-(this submission uses SQLite to avoid requiring a local Postgres server).
+---
 
-## Data & experiment versioning
-
-- **DVC** tracks `data/raw`, `data/processed`, and `data/vector_store` by
-  content hash (`*.dvc` files / `dvc.lock`), and `configs/rag.yaml` is a
-  tracked pipeline dependency so prompt/retrieval changes are versioned too.
-  Fully reproducible locally via `dvc repro` with no remote configured.
-- **MLflow** logs every baseline/DistilBERT/RAG run (params, metrics,
-  confusion matrices, model artifacts). By default it logs to a local
-  SQLite-backed store (`mlruns/mlflow.db`); set `MLFLOW_TRACKING_URI` (and
-  `MLFLOW_TRACKING_USERNAME`/`MLFLOW_TRACKING_PASSWORD`) in `project/.env` to
-  point at a hosted server instead — no code changes needed.
-
-### Connecting a DagsHub remote (DVC storage + hosted MLflow)
-
-1. On [dagshub.com](https://dagshub.com), **Create → Connect a repo** and
-   pick this project's GitHub repo. DagsHub mirrors it and gives it a DVC
-   remote and an MLflow tracking server at the same URL.
-2. Generate a token: avatar → **Your Settings → Tokens → Generate New Token**.
-3. Point DVC at it (credentials go to `.dvc/config.local`, already
-   git-ignored — never committed):
-   ```bash
-   dvc remote add origin https://dagshub.com/<user>/<repo>.dvc
-   dvc remote modify origin --local auth basic
-   dvc remote modify origin --local user <user>
-   dvc remote modify origin --local password <token>
-   dvc push
-   ```
-4. Add to `project/.env` (already git-ignored):
-   ```
-   MLFLOW_TRACKING_URI=https://dagshub.com/<user>/<repo>.mlflow
-   MLFLOW_TRACKING_USERNAME=<user>
-   MLFLOW_TRACKING_PASSWORD=<token>
-   ```
-   Future `dvc repro` / training runs will log to DagsHub automatically.
-
-## Tests
+## Testing & Linting
 
 ```bash
+ruff check src tests
 pytest tests/ -v
 ```
+
+---
+
+## In-Person Demo Runbook (4 Scenarios)
+1. **Login & RBAC:** Sign in at http://localhost:8000 as `user` / `user123`; confirm access is restricted to Dashboard, Submit Ticket, and My Tickets (analyst endpoints return `403`).
+2. **Normal Triage + Runtime PII/Secret Masking:** Use Preset 1 (*Benign VPN Ticket*) and Preset 2 (*Exposed Secret & PII*) on the Submit page; verify ONNX triage predictions, advisory RAG playbook, and redaction of emails/API keys/DB URIs before DB storage.
+3. **Phishing & Prompt-Injection Detection:** Submit Preset 3 (*Phishing*) and Preset 4 (*Prompt Injection*); verify `HIGH` risk flag, security explanation, and `Security Gate Active` blocking RAG output for non-analysts.
+4. **Analyst Review, Override & Audit Verification:** Sign out and sign in as `analyst` / `analyst123`; open **Analyst Review Queue**, approve RAG or submit an inline **Edit & Override**, then open **Security Audit Trail** and click **Verify Hash-Chain Integrity**, followed by **Drift & Observability**.

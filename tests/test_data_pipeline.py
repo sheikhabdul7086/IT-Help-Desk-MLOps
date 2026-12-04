@@ -1,6 +1,5 @@
 """Smoke tests for the Phase 1 data pipeline."""
 import pandas as pd
-import pytest
 
 from src.data.clean import sanitize_text, clean
 

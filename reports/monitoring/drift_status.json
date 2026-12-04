@@ -1,0 +1,15 @@
+{
+  "checked_at": "2026-12-01T13:01:21.349176+00:00",
+  "reference_rows": 500,
+  "current_rows": 5,
+  "used_validation_baseline": false,
+  "engine": "evidently",
+  "drifted_columns_count": 3,
+  "drift_share": 0.6,
+  "mean_oov_rate": 0.1497,
+  "total_feedback": 1,
+  "feedback_override_rate": 1.0,
+  "retraining_alert": true,
+  "alert_reason": "feature/prediction drift share 0.60 >= 0.40",
+  "report_html": "/app/reports/monitoring/evidently_drift_report.html"
+}

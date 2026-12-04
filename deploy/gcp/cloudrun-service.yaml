@@ -1,0 +1,55 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: helpdesk-api
+  labels:
+    app: helpdesk-api
+    cloud.googleapis.com/location: us-central1
+spec:
+  template:
+    metadata:
+      annotations:
+        # Scale to zero when idle to stay within GCP free-tier quotas
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "2"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      containerConcurrency: 20
+      timeoutSeconds: 300
+      containers:
+        - image: gcr.io/PROJECT_ID/helpdesk-api:latest
+          ports:
+            - name: http1
+              containerPort: 8000
+          resources:
+            limits:
+              cpu: "1"
+              # 2Gi provides comfortable headroom for ONNX DistilBERT + MiniLM embeddings.
+              # You may lower to 1Gi if using quantized/lightweight models only.
+              memory: 2Gi
+          env:
+            - name: DATABASE_URL
+              value: "postgresql://USER:PASSWORD@HOST:5432/helpdesk"
+            - name: GROQ_API_KEY
+              value: "REPLACE_WITH_GROQ_API_KEY"
+            - name: XAI_API_KEYS
+              value: "REPLACE_WITH_XAI_API_KEYS"
+            - name: AUTH_SECRET_KEY
+              value: "REPLACE_WITH_STRONG_RANDOM_SECRET"
+            - name: MLFLOW_TRACKING_URI
+              value: ""
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3

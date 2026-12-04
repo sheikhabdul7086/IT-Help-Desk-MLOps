@@ -1,0 +1,12 @@
+{
+  "n_samples": 100,
+  "model_used": {
+    "category": "distilbert_onnx",
+    "priority": "distilbert_onnx"
+  },
+  "p50_ms": 90.49,
+  "p95_ms": 114.59,
+  "p99_ms": 142.44,
+  "mean_ms": 82.0,
+  "within_150ms_p95_sla": true
+}

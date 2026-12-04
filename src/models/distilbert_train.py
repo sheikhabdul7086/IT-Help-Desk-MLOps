@@ -30,6 +30,7 @@ from transformers import (
     AutoModelForSequenceClassification,
     AutoTokenizer,
     DataCollatorWithPadding,
+    EarlyStoppingCallback,
     Trainer,
     TrainingArguments,
 )
@@ -164,6 +165,7 @@ def train_target(
         data_collator=DataCollatorWithPadding(tokenizer),
         compute_metrics=compute_metrics,
         class_weights=class_weights,
+        callbacks=[EarlyStoppingCallback(early_stopping_patience=2)],
     )
 
     with mlflow.start_run(run_name=f"distilbert_{target}"):
