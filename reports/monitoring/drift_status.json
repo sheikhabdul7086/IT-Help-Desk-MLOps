@@ -1,15 +1,15 @@
 {
-  "checked_at": "2026-12-01T13:01:21.349176+00:00",
+  "checked_at": "2026-12-04T23:11:40.730635+00:00",
   "reference_rows": 500,
-  "current_rows": 5,
+  "current_rows": 16,
   "used_validation_baseline": false,
   "engine": "evidently",
-  "drifted_columns_count": 3,
-  "drift_share": 0.6,
-  "mean_oov_rate": 0.1497,
-  "total_feedback": 1,
-  "feedback_override_rate": 1.0,
+  "drifted_columns_count": 4,
+  "drift_share": 0.8,
+  "mean_oov_rate": 0.1513,
+  "total_feedback": 5,
+  "feedback_override_rate": 0.6,
   "retraining_alert": true,
-  "alert_reason": "feature/prediction drift share 0.60 >= 0.40",
+  "alert_reason": "feature/prediction drift share 0.80 >= 0.40; agent override/reject rate 0.60 >= 0.30",
   "report_html": "/app/reports/monitoring/evidently_drift_report.html"
 }
