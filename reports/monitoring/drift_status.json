@@ -1,15 +1,26 @@
 {
-  "checked_at": "2026-12-04T23:11:40.730635+00:00",
+  "checked_at": "2026-12-08T16:58:33.478098+00:00",
   "reference_rows": 500,
-  "current_rows": 16,
+  "current_rows": 22,
   "used_validation_baseline": false,
   "engine": "evidently",
-  "drifted_columns_count": 4,
-  "drift_share": 0.8,
-  "mean_oov_rate": 0.1513,
-  "total_feedback": 5,
-  "feedback_override_rate": 0.6,
+  "drifted_columns_count": 5,
+  "drift_share": 1.0,
+  "mean_oov_rate": 0.1548,
+  "total_feedback": 7,
+  "feedback_override_rate": 0.5714,
   "retraining_alert": true,
-  "alert_reason": "feature/prediction drift share 0.80 >= 0.40; agent override/reject rate 0.60 >= 0.30",
-  "report_html": "/app/reports/monitoring/evidently_drift_report.html"
+  "alert_reason": "feature/prediction drift share 1.00 >= 0.40; agent override/reject rate 0.57 >= 0.30",
+  "report_html": "/app/reports/monitoring/evidently_drift_report.html",
+  "retrain_hook": {
+    "triggered_at": "2026-12-08T16:58:33.500589+00:00",
+    "actor": "drift_monitor",
+    "reason": "feature/prediction drift share 1.00 >= 0.40; agent override/reject rate 0.57 >= 0.30",
+    "hook_mode": "local_dvc_hook",
+    "command": "dvc repro baseline distilbert",
+    "remote_dispatched": false,
+    "remote_status": null,
+    "batch_path": "/app/data/processed/feedback_retrain_batch.jsonl",
+    "exported_records": 7
+  }
 }

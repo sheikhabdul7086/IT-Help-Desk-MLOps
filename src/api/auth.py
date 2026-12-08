@@ -1,10 +1,14 @@
 """Role-based access control (RBAC) with HMAC-SHA256 signed bearer tokens.
 
-Supports two roles matching the SecureGen Helpdesk IS proposal:
-  - "user": can submit tickets (/predict) and request safe RAG playbooks (/suggest-resolution)
-            for low/medium-risk tickets, and view tickets they submitted.
-  - "analyst": full access to high-risk ticket review/approval, feedback/overrides,
-               all tickets, aggregate stats, audit logs, and drift monitoring.
+Supports four roles matching the SecureGen Helpdesk RBAC model:
+  - "user": complaining end-users (``user``, ``alice``, ``bob``, ``charlie``) who can
+            submit tickets (/predict), request safe RAG playbooks (/suggest-resolution)
+            for low/medium-risk tickets, and view only tickets they submitted.
+  - "auditor": read-only governance oversight across /tickets, /stats, /audit-logs,
+               /audit-logs/verify, and /monitoring/status; blocked from mutating state.
+  - "analyst": full review access to high-risk ticket approval, feedback/overrides,
+               all tickets, aggregate stats, audit logs, and drift triggers.
+  - "admin": platform/MLOps administrator with full analyst + retraining privileges.
 """
 import base64
 import hashlib
@@ -28,6 +32,9 @@ def _hash_pw(password: str) -> str:
     return hashlib.sha256(f"{_SALT}:{password}".encode("utf-8")).hexdigest()
 
 
+PRIVILEGED_ANALYST_ROLES = {"analyst", "admin"}
+AUDIT_READ_ROLES = {"auditor", "analyst", "admin"}
+
 DEMO_USERS = {
     "user": {
         "username": "user",
@@ -35,11 +42,41 @@ DEMO_USERS = {
         "role": "user",
         "display_name": "Helpdesk User",
     },
+    "alice": {
+        "username": "alice",
+        "password_hash": _hash_pw(os.environ.get("DEMO_ALICE_PASSWORD", "alice123")),
+        "role": "user",
+        "display_name": "Alice Chen (Finance)",
+    },
+    "bob": {
+        "username": "bob",
+        "password_hash": _hash_pw(os.environ.get("DEMO_BOB_PASSWORD", "bob123")),
+        "role": "user",
+        "display_name": "Bob Patel (Engineering)",
+    },
+    "charlie": {
+        "username": "charlie",
+        "password_hash": _hash_pw(os.environ.get("DEMO_CHARLIE_PASSWORD", "charlie123")),
+        "role": "user",
+        "display_name": "Charlie Khan (Sales Ops)",
+    },
+    "auditor": {
+        "username": "auditor",
+        "password_hash": _hash_pw(os.environ.get("DEMO_AUDITOR_PASSWORD", "auditor123")),
+        "role": "auditor",
+        "display_name": "Compliance Auditor",
+    },
     "analyst": {
         "username": "analyst",
         "password_hash": _hash_pw(os.environ.get("DEMO_ANALYST_PASSWORD", "analyst123")),
         "role": "analyst",
         "display_name": "Security Analyst",
+    },
+    "admin": {
+        "username": "admin",
+        "password_hash": _hash_pw(os.environ.get("DEMO_ADMIN_PASSWORD", "admin123")),
+        "role": "admin",
+        "display_name": "Platform Admin",
     },
 }
 
@@ -125,9 +162,18 @@ def get_current_user(
 
 
 def require_analyst(current_user: dict = Depends(get_current_user)) -> dict:
-    if current_user.get("role") != "analyst":
+    if current_user.get("role") not in PRIVILEGED_ANALYST_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Analyst role required for this action.",
+            detail="Analyst or Admin role required for this action.",
+        )
+    return current_user
+
+
+def require_auditor_or_analyst(current_user: dict = Depends(get_current_user)) -> dict:
+    if current_user.get("role") not in AUDIT_READ_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Auditor, Analyst, or Admin role required for this resource.",
         )
     return current_user

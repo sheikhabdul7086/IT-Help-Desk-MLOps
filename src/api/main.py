@@ -227,13 +227,13 @@ def suggest(
         REQUESTS_TOTAL.labels(endpoint="/suggest-resolution", status="404").inc()
         raise HTTPException(404, f"Ticket {ticket_id} not found. Call /predict first.")
 
-    if current_user["role"] != "analyst" and row.submitted_by != current_user["username"]:
+    if current_user["role"] not in auth.PRIVILEGED_ANALYST_ROLES and row.submitted_by != current_user["username"]:
         REQUESTS_TOTAL.labels(endpoint="/suggest-resolution", status="403").inc()
         raise HTTPException(403, "You can only access your own tickets.")
 
-    if approve_high_risk and current_user["role"] != "analyst":
+    if approve_high_risk and current_user["role"] not in auth.PRIVILEGED_ANALYST_ROLES:
         REQUESTS_TOTAL.labels(endpoint="/suggest-resolution", status="403").inc()
-        raise HTTPException(403, "Only an Analyst can approve high-risk tickets for RAG generation.")
+        raise HTTPException(403, "Only an Analyst or Admin can approve high-risk tickets for RAG generation.")
 
     risk_info = {
         "risk_level": row.risk_level or "low",
@@ -384,9 +384,9 @@ def list_my_tickets(
 
 @app.get("/tickets", response_model=List[TicketSummary])
 def list_tickets(
-    limit: int = 20,
+    limit: int = 50,
     session: Session = Depends(db.get_session),
-    analyst: dict = Depends(auth.require_analyst),
+    analyst: dict = Depends(auth.require_auditor_or_analyst),
 ):
     return session.query(db.Ticket).order_by(db.Ticket.id.desc()).limit(limit).all()
 
@@ -400,15 +400,15 @@ def get_ticket(
     row = session.get(db.Ticket, ticket_id)
     if row is None:
         raise HTTPException(404, f"Ticket {ticket_id} not found")
-    if current_user["role"] != "analyst" and row.submitted_by != current_user["username"]:
-        raise HTTPException(403, "Analyst role or ticket ownership required.")
+    if current_user["role"] not in auth.AUDIT_READ_ROLES and row.submitted_by != current_user["username"]:
+        raise HTTPException(403, "Privileged role or ticket ownership required.")
     return row
 
 
 @app.get("/stats", response_model=StatsOut)
 def stats(
     session: Session = Depends(db.get_session),
-    analyst: dict = Depends(auth.require_analyst),
+    analyst: dict = Depends(auth.require_auditor_or_analyst),
 ):
     total = session.query(func.count(db.Ticket.id)).scalar() or 0
     by_category = dict(
@@ -459,7 +459,7 @@ def stats(
 def get_audit_logs(
     limit: int = 100,
     session: Session = Depends(db.get_session),
-    analyst: dict = Depends(auth.require_analyst),
+    analyst: dict = Depends(auth.require_auditor_or_analyst),
 ):
     return session.query(db.AuditLog).order_by(db.AuditLog.id.desc()).limit(limit).all()
 
@@ -467,7 +467,7 @@ def get_audit_logs(
 @app.get("/audit-logs/verify", response_model=AuditVerifyOut)
 def verify_audit(
     session: Session = Depends(db.get_session),
-    analyst: dict = Depends(auth.require_analyst),
+    analyst: dict = Depends(auth.require_auditor_or_analyst),
 ):
     return db.verify_audit_chain(session)
 
@@ -482,7 +482,7 @@ def _read_json_if_exists(path: Path) -> Optional[dict]:
 
 
 @app.get("/monitoring/status")
-def monitoring_status(analyst: dict = Depends(auth.require_analyst)):
+def monitoring_status(analyst: dict = Depends(auth.require_auditor_or_analyst)):
     sec_raw = _read_json_if_exists(METRICS_DIR / "security_metrics.json") or {}
     triggers_path = MONITORING_DIR / "retrain_triggers.jsonl"
     recent_triggers = []
@@ -549,8 +549,8 @@ def get_evidently_report(token: Optional[str] = Query(default=None)):
     # Allow browser tab open when report already generated, or verify token if passed
     if token:
         user = auth.decode_access_token(token)
-        if user.get("role") != "analyst":
-            raise HTTPException(403, "Analyst role required")
+        if user.get("role") not in auth.AUDIT_READ_ROLES:
+            raise HTTPException(403, "Auditor, Analyst, or Admin role required")
     report_path = MONITORING_DIR / "evidently_drift_report.html"
     if not report_path.exists():
         raise HTTPException(404, "Evidently drift report has not been generated yet. Run drift check first.")

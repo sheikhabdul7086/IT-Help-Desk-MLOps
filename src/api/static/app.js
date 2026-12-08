@@ -138,12 +138,28 @@ function handleLogout() {
 }
 
 /* ==================== NAVIGATION & ROUTING ==================== */
+function isAnalystOrAdmin(role) {
+  return role === "analyst" || role === "admin";
+}
+
+function canReadAudit(role) {
+  return role === "analyst" || role === "admin" || role === "auditor";
+}
+
 function getPagesForRole(role) {
-  if (role === "analyst") {
+  if (isAnalystOrAdmin(role)) {
     return [
       { id: "dashboard", label: "Dashboard Overview", sub: "Triage throughput, risk posture & model health" },
       { id: "submit", label: "Submit & Test Ticket", sub: "Live PII masking, risk screening, ONNX triage & RAG" },
       { id: "queue", label: "Analyst Review Queue", sub: "Inspect flagged tickets, approve RAG & override predictions" },
+      { id: "audit", label: "Security Audit Trail", sub: "Hash-chained immutable events & tamper verification" },
+      { id: "monitoring", label: "Drift & Observability", sub: "Evidently AI drift reports, Prometheus & Grafana links" },
+    ];
+  }
+  if (role === "auditor") {
+    return [
+      { id: "dashboard", label: "Governance Overview", sub: "Read-only risk posture, ticket metrics & SLA compliance" },
+      { id: "queue", label: "Ticket Audit Queue (RO)", sub: "Read-only inspection of submitted tickets and dispositions" },
       { id: "audit", label: "Security Audit Trail", sub: "Hash-chained immutable events & tamper verification" },
       { id: "monitoring", label: "Drift & Observability", sub: "Evidently AI drift reports, Prometheus & Grafana links" },
     ];
@@ -164,7 +180,7 @@ function renderSidebar() {
     .map((p) => {
       const active = p.id === currentPage ? "active" : "";
       const badge =
-        p.id === "queue" && authState.role === "analyst" && window._pendingCount > 0
+        p.id === "queue" && canReadAudit(authState.role) && window._pendingCount > 0
           ? `<span class="nav-badge">${window._pendingCount}</span>`
           : "";
       return `<button class="nav-item ${active}" onclick="navigate('${p.id}')"><span>${p.label}</span>${badge}</button>`;
@@ -220,7 +236,7 @@ async function renderCurrentPage() {
 
 /* ==================== PAGE 1: DASHBOARD ==================== */
 async function renderDashboard(el) {
-  if (authState.role !== "analyst") {
+  if (!canReadAudit(authState.role)) {
     const res = await apiFetch("/my-tickets?limit=50");
     const myTickets = res.ok ? await res.json() : [];
     const flagged = myTickets.filter((t) => t.risk_level === "high" || t.risk_level === "medium").length;
@@ -282,7 +298,7 @@ async function renderDashboard(el) {
             <div class="bar-val">${cnt}</div>
           </div>`).join("")}
         <div style="display:flex; gap:10px; margin-top:18px; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="navigate('submit')">Test New Ticket</button>
+          ${isAnalystOrAdmin(authState.role) ? '<button class="btn btn-primary btn-sm" onclick="navigate(\'submit\')">Test New Ticket</button>' : ""}
           <button class="btn btn-warn btn-sm" onclick="navigate('queue')">Open Review Queue</button>
           <button class="btn btn-secondary btn-sm" onclick="navigate('audit')">Verify Audit Chain</button>
         </div>
@@ -429,7 +445,7 @@ async function requestRagPlaybook(ticketId, approveHighRisk) {
       <div class="banner banner-red">
         <strong>Security Gate Active — Held for Analyst Review</strong><br />
         ${escapeHtml(sug.suggestion)}
-        ${authState.role === "analyst" ? `
+        ${isAnalystOrAdmin(authState.role) ? `
           <div style="margin-top:10px;">
             <button class="btn btn-warn btn-sm" onclick="requestRagPlaybook(${ticketId}, true)">
               Analyst Override: Approve &amp; Generate Advisory Playbook
@@ -449,8 +465,8 @@ async function requestRagPlaybook(ticketId, approveHighRisk) {
 
 /* ==================== PAGE 3: ANALYST QUEUE / MY TICKETS ==================== */
 async function renderQueuePage(el) {
-  const isAnalyst = authState.role === "analyst";
-  const endpoint = isAnalyst ? "/tickets?limit=50" : "/my-tickets?limit=50";
+  const canReadAll = canReadAudit(authState.role);
+  const endpoint = canReadAll ? "/tickets?limit=50" : "/my-tickets?limit=50";
   const res = await apiFetch(endpoint);
   cachedTickets = res.ok ? await res.json() : [];
 
@@ -458,7 +474,7 @@ async function renderQueuePage(el) {
     <div class="split-workbench">
       <div class="card" style="padding:16px;">
         <div class="card-title">
-          <span>${isAnalyst ? "Ticket Queue" : "My Tickets"} (${cachedTickets.length})</span>
+          <span>${canReadAll ? "Ticket Queue" : "My Tickets"} (${cachedTickets.length})</span>
           <select id="queueFilter" style="width:auto; padding:5px 8px; font-size:12px;" onchange="renderQueueList()">
             <option value="all">All</option>
             <option value="pending_analyst">Pending Analyst</option>
@@ -509,7 +525,7 @@ function selectQueueTicket(id) {
   const pane = document.getElementById("queueDetailPane");
   if (!t) return;
 
-  const isAnalyst = authState.role === "analyst";
+  const isAnalyst = isAnalystOrAdmin(authState.role);
   let flags = [];
   try { flags = JSON.parse(t.security_flags || "[]"); } catch {}
 
@@ -665,8 +681,10 @@ async function renderMonitoringPage(el) {
       <div class="card-title">
         <span>Evidently AI Data &amp; Prediction Drift Monitor</span>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-primary btn-sm" onclick="triggerDriftRun()">Run Drift Check Now</button>
-          <button class="btn btn-warn btn-sm" onclick="triggerRetrainHook()">Trigger Retraining Hook</button>
+          ${isAnalystOrAdmin(authState.role) ? `
+            <button class="btn btn-primary btn-sm" onclick="triggerDriftRun()">Run Drift Check Now</button>
+            <button class="btn btn-warn btn-sm" onclick="triggerRetrainHook()">Trigger Retraining Hook</button>
+          ` : ""}
           <a class="btn btn-secondary btn-sm" href="/monitoring/evidently-report" target="_blank">Open Evidently HTML Report</a>
         </div>
       </div>

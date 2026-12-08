@@ -159,3 +159,29 @@ def test_end_to_end_user_masking_gating_and_analyst_override(client: TestClient)
     r_verify = client.get("/audit-logs/verify", headers=analyst_hdr)
     assert r_verify.status_code == 200
     assert r_verify.json()["valid"] is True
+
+    # 6. Multi-user isolation + Auditor read-only + Admin retraining hook
+    alice_hdr = _login(client, "alice", "alice123")
+    bob_hdr = _login(client, "bob", "bob123")
+    auditor_hdr = _login(client, "auditor", "auditor123")
+    admin_hdr = _login(client, "admin", "admin123")
+
+    r_alice = client.post("/predict", headers=alice_hdr, json={"subject": "Payroll login error", "description": "Cannot open HR payroll portal."})
+    assert r_alice.status_code == 200
+    alice_tid = r_alice.json()["ticket_id"]
+
+    # Bob cannot read Alice's ticket or /my-tickets belonging to Alice
+    bob_mine = [t["id"] for t in client.get("/my-tickets", headers=bob_hdr).json()]
+    assert alice_tid not in bob_mine
+    assert client.get(f"/tickets/{alice_tid}", headers=bob_hdr).status_code == 403
+
+    # Auditor can inspect stats, tickets & audit logs, but cannot override or trigger retrain
+    assert client.get("/stats", headers=auditor_hdr).status_code == 200
+    assert client.get("/tickets", headers=auditor_hdr).status_code == 200
+    assert client.get("/audit-logs/verify", headers=auditor_hdr).status_code == 200
+    assert client.post("/feedback", headers=auditor_hdr, json={"ticket_id": alice_tid, "agent_accepted": "yes"}).status_code == 403
+    assert client.post("/monitoring/trigger-retrain", headers=auditor_hdr).status_code == 403
+
+    # Admin can inspect and trigger retrain
+    assert client.get("/stats", headers=admin_hdr).status_code == 200
+    assert client.post("/monitoring/trigger-retrain", headers=admin_hdr).status_code == 200

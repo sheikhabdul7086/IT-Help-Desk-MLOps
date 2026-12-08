@@ -22,7 +22,7 @@ def evaluate_ticket_policy(
     """
     risk_level = str(risk_assessment.get("risk_level", "low")).strip().lower()
     role = str(actor_role or "user").strip().lower()
-    is_approved_analyst = role == "analyst" and bool(analyst_approved)
+    is_approved_analyst = role in ("analyst", "admin") and bool(analyst_approved)
     flags = list(risk_assessment.get("flags", []))
     reason = str(risk_assessment.get("explanation", ""))
 
